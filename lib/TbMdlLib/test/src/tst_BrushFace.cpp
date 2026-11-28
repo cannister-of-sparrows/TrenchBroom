@@ -856,6 +856,37 @@ TEST_CASE("BrushFace")
         CHECK(face.vAxis() == vm::approx{vAxis});
       }
     }
+
+    // https://github.com/TrenchBroom/TrenchBroom/issues/5594
+    SECTION("paraxial UV coordinate system keeps a small rotation when moved repeatedly")
+    {
+      const auto worldBounds = vm::bbox3d{8192.0};
+      auto material =
+        gl::Material{"testMaterial", gl::createTextureResource(gl::Texture{64, 64})};
+
+      auto builder = BrushBuilder{MapFormat::Standard, worldBounds};
+      auto cube = builder.createCube(128.0, "") | kdl::value();
+
+      for (auto& face : cube.faces())
+      {
+        face.setMaterial(&material);
+        REQUIRE(face.setUvAttributes({.rotation = 2.0f}).is_success());
+      }
+
+      const auto there = vm::translation_matrix(vm::vec3d{16, 0, 0});
+      const auto back = vm::translation_matrix(vm::vec3d{-16, 0, 0});
+      for (size_t i = 0; i < 10; ++i)
+      {
+        REQUIRE(cube.transform(worldBounds, there, true));
+        REQUIRE(cube.transform(worldBounds, back, true));
+      }
+
+      for (const auto& face : cube.faces())
+      {
+        CHECK(face.uvAttributes().rotation == vm::approx{2.0f});
+        CHECK(face.uvAttributes().scale == vm::approx{vm::vec2f{1, 1}});
+      }
+    }
   }
 
   // https://github.com/TrenchBroom/TrenchBroom/issues/2001
@@ -1091,6 +1122,36 @@ TEST_CASE("BrushFace")
 
     auto standardBuilder = BrushBuilder{MapFormat::Standard, worldBounds};
     for (const auto rotation : {30.0f, 45.0f, 90.0f, 180.0f, 270.0f})
+    {
+      for (const auto& scale : {vm::vec2f{1, 1}, vm::vec2f{0.5f, 2}, vm::vec2f{-1, 1}})
+      {
+        CAPTURE(rotation, scale);
+
+        auto standardCube = standardBuilder.createCube(128.0, "") | kdl::value();
+        for (auto& face : standardCube.faces())
+        {
+          face.setMaterial(&material);
+          REQUIRE(face.setUvAttributes({{16, 8}, scale, rotation}).is_success());
+        }
+
+        const auto valveCube = standardCube.convertToParallel() | kdl::value();
+        checkBrushUvsEqual(standardCube, valveCube);
+
+        const auto standardCubeRoundTrip = valveCube.convertToParaxial() | kdl::value();
+        checkBrushUvsEqual(standardCube, standardCubeRoundTrip);
+      }
+    }
+  }
+
+  // https://github.com/TrenchBroom/TrenchBroom/issues/5594
+  SECTION("converting between Standard and Valve format keeps a small rotation")
+  {
+    const auto worldBounds = vm::bbox3d{4096.0};
+    auto material =
+      gl::Material{"testMaterial", gl::createTextureResource(gl::Texture{64, 64})};
+
+    auto standardBuilder = BrushBuilder{MapFormat::Standard, worldBounds};
+    for (const auto rotation : {2.0f, 88.0f, 359.0f})
     {
       for (const auto& scale : {vm::vec2f{1, 1}, vm::vec2f{0.5f, 2}, vm::vec2f{-1, 1}})
       {
