@@ -33,6 +33,7 @@
 #include "vm/scalar.h"
 #include "vm/vec_io.h" // IWYU pragma: keep
 
+#include <cmath>
 #include <limits>
 #include <optional>
 #include <tuple>
@@ -453,6 +454,56 @@ TEST_CASE("ParaxialUvCoordSystem")
         CAPTURE(point);
         CHECK(
           uvCoords(actual.value(), point) == vm::approx{uvCoords(valve, point), 0.05f});
+      }
+    }
+
+    SECTION("keeps the UVs when the face points are far from each other")
+    {
+      // the face points of a thin wall in a real map, 20,000 units apart
+      const auto point0 = vm::vec3d{-577.765076, -21112.710938, -247};
+      const auto point1 = vm::vec3d{-577.765076, -1382.119019, -247};
+      const auto point2 = vm::vec3d{-572.221741, -1381.817871, -247};
+      const auto valve = createParallel({1, 0, 0}, {0, -1, 0}, {{66, 62}, {1, 1}, 0.0f});
+
+      const auto actual = ParaxialUvCoordSystem::createFromParallel(
+        point0, point1, point2, valve.uvAttributes(), valve.uAxis(), valve.vAxis());
+      REQUIRE(actual);
+
+      // the Valve axes are paraxial, so the rotation must come out as an exact multiple
+      // of 90 degrees; the compilers use it as saved
+      CHECK(std::remainder(double(actual.value().uvAttributes().rotation), 90.0) == 0.0);
+
+      for (const auto& point : {
+             vm::vec3d{-578, -510, -247},
+             vm::vec3d{-571.986816, -510, -247},
+             vm::vec3d{-578, -1024, -247},
+             vm::vec3d{-571.986816, -1024, -247},
+           })
+      {
+        CAPTURE(point);
+        CHECK(
+          uvCoords(actual.value(), point) == vm::approx{uvCoords(valve, point), 1e-3f});
+      }
+    }
+
+    SECTION("converts Valve axes with very large scales")
+    {
+      const auto valve = createParallel(
+        {0, -0.664198, -0.7475567},
+        {0, -0.7475567, 0.664198},
+        {{-1902.109f, 1178.575f}, {60095.46f, 61598.27f}, 39.49566f});
+      const auto point0 = vm::vec3d{-3672.736, -7316.874, 200.2773};
+      const auto point1 = vm::vec3d{-3672.736, -7427.56, 33.50132};
+      const auto point2 = vm::vec3d{-3672.736, -7314.873, 198.9493};
+
+      const auto actual = ParaxialUvCoordSystem::createFromParallel(
+        point0, point1, point2, valve.uvAttributes(), valve.uAxis(), valve.vAxis());
+      REQUIRE(actual);
+      for (const auto& point : {point0, point1, point2})
+      {
+        CAPTURE(point);
+        CHECK(
+          uvCoords(actual.value(), point) == vm::approx{uvCoords(valve, point), 1e-3f});
       }
     }
   }

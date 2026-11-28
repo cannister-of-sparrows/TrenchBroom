@@ -62,47 +62,43 @@ constexpr auto BaseAxes = std::array<vm::vec3d, 3 * 6>{{
 
 struct ParaxialAttribs
 {
-  float rotation = 0.0;
-  vm::vec2f scale = vm::vec2f{1, 1};
-  vm::vec2f offset;
+  double rotation = 0.0;
+  vm::vec2d scale = vm::vec2d{1, 1};
+  vm::vec2d offset;
 };
 
 struct ParaxialAttribsNoOffset
 {
-  float rotate = 0.0;
-  vm::vec2f scale = vm::vec2f{1, 1};
+  double rotate = 0.0;
+  vm::vec2d scale = vm::vec2d{1, 1};
 };
 
-std::tuple<size_t, size_t> getSTAxes(const vm::vec3f& snappedNormal)
+std::tuple<size_t, size_t> getSTAxes(const vm::vec3d& snappedNormal)
 {
-  if (snappedNormal[0] != 0.0f)
+  if (snappedNormal[0] != 0.0)
   {
     return {1, 2};
   }
-  if (snappedNormal[1] != 0.0f)
+  if (snappedNormal[1] != 0.0)
   {
     return {0, 2};
   }
   return {0, 1};
 }
 
-vm::vec2f projectToAxisPlane(const vm::vec3f& snappedNormal, const vm::vec3f& point)
+vm::vec2d projectToAxisPlane(const vm::vec3d& snappedNormal, const vm::vec3d& point)
 {
   const auto [s, t] = getSTAxes(snappedNormal);
   return {point[s], point[t]};
 }
 
-std::tuple<vm::vec3f, vm::vec3f, vm::vec3f> uvAxesFromFacePlane(
+std::tuple<vm::vec3d, vm::vec3d, vm::vec3d> uvAxesFromFacePlane(
   const vm::plane3d& facePlane)
 {
   const auto index = ParaxialUvCoordSystem::planeNormalIndex(facePlane.normal);
   const auto [uAxis, vAxis, pAxis] = ParaxialUvCoordSystem::axes(index);
 
-  return {
-    vm::vec3f{uAxis},
-    vm::vec3f{vAxis},
-    -vm::vec3f{pAxis},
-  };
+  return {uAxis, vAxis, -pAxis};
 }
 
 std::tuple<vm::vec3d, vm::vec3d> rotateAxes(
@@ -121,7 +117,7 @@ std::tuple<vm::vec3d, vm::vec3d> rotateAxes(
   };
 }
 
-vm::mat2x2f mat2x2_rotation_degrees(const float degrees)
+vm::mat2x2d mat2x2_rotation_degrees(const double degrees)
 {
   const auto r = vm::to_radians(degrees);
   const auto cosr = std::cos(r);
@@ -130,58 +126,62 @@ vm::mat2x2f mat2x2_rotation_degrees(const float degrees)
   return {cosr, -sinr, sinr, cosr};
 }
 
-float mat2x2_extract_rotation_degrees(const vm::mat2x2f& m)
+double mat2x2_extract_rotation_degrees(const vm::mat2x2d& m)
 {
-  const auto point = m * vm::vec2f{1, 0}; // choice of this matters if there's shearing
+  const auto point = m * vm::vec2d{1, 0}; // choice of this matters if there's shearing
   const auto rotation = std::atan2(point[1], point[0]);
   return vm::to_degrees(rotation);
 }
 
-std::tuple<vm::vec3d, vm::vec3d> rotatedBaseAxes(const size_t index, const float rotation)
+std::tuple<vm::vec3d, vm::vec3d> rotatedBaseAxes(
+  const size_t index, const double rotation)
 {
   auto uAxis = vm::vec3d{};
   auto vAxis = vm::vec3d{};
   std::tie(uAxis, vAxis, std::ignore) = ParaxialUvCoordSystem::axes(index);
-  return rotateAxes(uAxis, vAxis, vm::to_radians(double(rotation)), index);
+  return rotateAxes(uAxis, vAxis, vm::to_radians(rotation), index);
 }
 
-vm::vec2f getUvCoordsAtPoint(
+vm::vec2d getUvCoordsAtPoint(
   const ParaxialAttribs& paraxialAttribs,
   const vm::plane3d& facePlane,
   const vm::vec3d& point)
 {
   const auto index = ParaxialUvCoordSystem::planeNormalIndex(facePlane.normal);
   const auto [uAxis, vAxis] = rotatedBaseAxes(index, paraxialAttribs.rotation);
-  return computeUvCoords(point, uAxis, vAxis, paraxialAttribs.scale)
+  return vm::vec2d{
+           vm::dot(point, safeScaleAxis(uAxis, paraxialAttribs.scale.x())),
+           vm::dot(point, safeScaleAxis(vAxis, paraxialAttribs.scale.y())),
+         }
          + paraxialAttribs.offset;
 }
 
 ParaxialAttribs appendOffset(
-  const ParaxialAttribsNoOffset& paraxialAttribs, const vm::vec2f& offset)
+  const ParaxialAttribsNoOffset& paraxialAttribs, const vm::vec2d& offset)
 {
   return {paraxialAttribs.rotate, paraxialAttribs.scale, offset};
 }
 
-float clockwiseDegreesBetween(vm::vec2f start, vm::vec2f end)
+double clockwiseDegreesBetween(vm::vec2d start, vm::vec2d end)
 {
   start = vm::normalize(start);
   end = vm::normalize(end);
 
-  const auto cosAngle = vm::max(-1.0f, vm::min(1.0f, vm::dot(start, end)));
+  const auto cosAngle = vm::max(-1.0, vm::min(1.0, vm::dot(start, end)));
   const auto unsignedDegrees = vm::to_degrees(std::acos(cosAngle));
 
-  if (unsignedDegrees < 0.000001f)
+  if (unsignedDegrees < 0.000001)
   {
-    return 0.0f;
+    return 0.0;
   }
 
   // get a normal for the rotation plane using the right-hand rule if this is pointing up
-  // (vm::vec3f(0,0,1)), it's counterclockwise rotation. if this is pointing down
-  // (vm::vec3f(0,0,-1)), it's clockwise rotation.
+  // (vm::vec3d(0,0,1)), it's counterclockwise rotation. if this is pointing down
+  // (vm::vec3d(0,0,-1)), it's clockwise rotation.
   const auto rotationNormal =
-    vm::normalize(vm::cross(vm::vec3f{start.xy(), 0.0f}, vm::vec3f{end.xy(), 0.0f}));
+    vm::normalize(vm::cross(vm::vec3d{start.xy(), 0.0}, vm::vec3d{end.xy(), 0.0}));
 
-  const auto normalsCosAngle = vm::dot(rotationNormal, vm::vec3f{0, 0, 1});
+  const auto normalsCosAngle = vm::dot(rotationNormal, vm::vec3d{0, 0, 1});
   if (normalsCosAngle >= 0)
   {
     // counterclockwise rotation
@@ -192,25 +192,25 @@ float clockwiseDegreesBetween(vm::vec2f start, vm::vec2f end)
 }
 
 std::optional<ParaxialAttribsNoOffset> extractParaxialAttribs(
-  vm::mat2x2f M, const vm::plane3d& facePlane, const bool preserveU)
+  vm::mat2x2d M, const vm::plane3d& facePlane, const bool preserveU)
 {
   // Check for shear, because we might tweak M to remove it
   {
-    auto uVec = vm::vec2f{M[0][0], M[1][0]};
-    auto vVec = vm::vec2f{M[0][1], M[1][1]};
+    auto uVec = vm::vec2d{M[0][0], M[1][0]};
+    auto vVec = vm::vec2d{M[0][1], M[1][1]};
 
     // A Valve axis that points along the face normal gives the same texture coordinate
     // everywhere on the face, so the texture is smeared. Paraxial axes can't do that, so
     // use a scale so large that the texture moves by less than a texel across the map to
     // reproduce the smear.
-    constexpr auto minAxisLength = 1.0f / 1048576.0f;
+    constexpr auto minAxisLength = 1.0 / 1048576.0;
     if (vm::length(uVec) < minAxisLength && vm::length(vVec) >= minAxisLength)
     {
-      uVec = vm::normalize(vm::vec2f{-vVec.y(), vVec.x()}) * minAxisLength;
+      uVec = vm::normalize(vm::vec2d{-vVec.y(), vVec.x()}) * minAxisLength;
     }
     else if (vm::length(vVec) < minAxisLength && vm::length(uVec) >= minAxisLength)
     {
-      vVec = vm::normalize(vm::vec2f{uVec.y(), -uVec.x()}) * minAxisLength;
+      vVec = vm::normalize(vm::vec2d{uVec.y(), -uVec.x()}) * minAxisLength;
     }
     M[0][0] = uVec[0];
     M[1][0] = uVec[1];
@@ -219,35 +219,35 @@ std::optional<ParaxialAttribsNoOffset> extractParaxialAttribs(
 
     const auto cosAngle = vm::dot(vm::normalize(uVec), vm::normalize(vVec));
 
-    if (std::fabs(cosAngle) > 0.001f)
+    if (std::fabs(cosAngle) > 0.001)
     {
       // Detected shear
 
       if (preserveU)
       {
         const auto degreesToV = clockwiseDegreesBetween(uVec, vVec);
-        const auto clockwise = (degreesToV > 0.0f);
+        const auto clockwise = (degreesToV > 0.0);
 
         // turn 90 degrees from xVec
-        const auto newVdir = vm::normalize(vm::vec2f{vm::cross(
-          vm::vec3f{0, 0, clockwise ? -1.0f : 1.0f}, vm::vec3f{uVec.xy(), 0.0})});
+        const auto newVdir = vm::normalize(vm::vec2d{vm::cross(
+          vm::vec3d{0, 0, clockwise ? -1.0 : 1.0}, vm::vec3d{uVec.xy(), 0.0})});
 
         // scalar projection of the old vVec onto newVDir to get the new vScale
         const auto newVscale = vm::dot(vVec, newVdir);
-        vVec = newVdir * float(newVscale);
+        vVec = newVdir * newVscale;
       }
       else
       {
         const auto degreesToU = clockwiseDegreesBetween(vVec, uVec);
-        const auto clockwise = (degreesToU > 0.0f);
+        const auto clockwise = (degreesToU > 0.0);
 
         // turn 90 degrees from Yvec
-        const auto newUdir = vm::normalize(vm::vec2f{vm::cross(
-          vm::vec3f{0, 0, clockwise ? -1.0f : 1.0f}, vm::vec3f{vVec.xy(), 0.0})});
+        const auto newUdir = vm::normalize(vm::vec2d{vm::cross(
+          vm::vec3d{0, 0, clockwise ? -1.0 : 1.0}, vm::vec3d{vVec.xy(), 0.0})});
 
         // scalar projection of the old uVec onto newUDir to get the new uScale
         const auto newUscale = vm::dot(uVec, newUdir);
-        uVec = newUdir * float(newUscale);
+        uVec = newUdir * newUscale;
       }
 
       // recheck, they should be perpendicular now
@@ -266,14 +266,14 @@ std::optional<ParaxialAttribsNoOffset> extractParaxialAttribs(
   // extract abs(scale)
   const auto absUScale = sqrt(pow(M[0][0], 2.0) + pow(M[1][0], 2.0));
   const auto absVScale = sqrt(pow(M[0][1], 2.0) + pow(M[1][1], 2.0));
-  const auto applyAbsScaleM = vm::mat2x2f{float(absUScale), 0.0f, 0.0f, float(absVScale)};
+  const auto applyAbsScaleM = vm::mat2x2d{absUScale, 0.0, 0.0, absVScale};
 
   const auto [v1, v2, snappedNormal] = uvAxesFromFacePlane(facePlane);
   const auto uAxis = projectToAxisPlane(snappedNormal, v1);
   const auto vAxis = projectToAxisPlane(snappedNormal, v2);
 
   // This is an identity matrix possibly with negative signs.
-  const auto axisFlipsM = vm::mat2x2f{uAxis[0], uAxis[1], vAxis[0], vAxis[1]};
+  const auto axisFlipsM = vm::mat2x2d{uAxis[0], uAxis[1], vAxis[0], vAxis[1]};
 
   // M can be built like this and the orider guides how we strip off components of it
   // later in this function.
@@ -294,8 +294,8 @@ std::optional<ParaxialAttribsNoOffset> extractParaxialAttribs(
   // We don't know the signs on the scales, which will mess up figuring out the rotation,
   // so try all 4 combinations
   auto closest = std::optional<ParaxialAttribsNoOffset>{};
-  auto closestError = 0.0f;
-  constexpr auto negativeOneAndOne = std::array<float, 2>{-1.0, 1.0};
+  auto closestError = 0.0;
+  constexpr auto negativeOneAndOne = std::array<double, 2>{-1.0, 1.0};
   for (const auto uScaleSign : negativeOneAndOne)
   {
     for (const auto vScaleSign : negativeOneAndOne)
@@ -303,7 +303,7 @@ std::optional<ParaxialAttribsNoOffset> extractParaxialAttribs(
       // "apply" - matrix constructed to apply a guessed value
       // "guess" - this matrix might not be what we think
 
-      const auto applyGuessedFlipM = vm::mat2x2f{uScaleSign, 0, 0, vScaleSign};
+      const auto applyGuessedFlipM = vm::mat2x2d{uScaleSign, 0, 0, vScaleSign};
 
       if (const auto inv = vm::invert(applyGuessedFlipM))
       {
@@ -316,8 +316,8 @@ std::optional<ParaxialAttribsNoOffset> extractParaxialAttribs(
         const auto attribs = ParaxialAttribsNoOffset{
           angleGuess,
           {
-            uScaleSign / float(absUScale),
-            vScaleSign / float(absVScale),
+            uScaleSign / absUScale,
+            vScaleSign / absVScale,
           },
         };
 
@@ -327,7 +327,7 @@ std::optional<ParaxialAttribsNoOffset> extractParaxialAttribs(
           std::fabs(M[1][0] - Mguess[1][0]),
           std::fabs(M[1][1] - Mguess[1][1]),
         });
-        if (error < 0.001f)
+        if (error < 0.001)
         {
           return attribs;
         }
@@ -347,21 +347,21 @@ std::optional<ParaxialAttribsNoOffset> extractParaxialAttribs(
 
 std::optional<ParaxialAttribs> uvCoordMatrixToParaxial(
   const vm::plane3d& faceplane,
-  const vm::mat4x4f& worldToUvSpace,
-  const std::array<vm::vec3f, 3>& facePoints)
+  const vm::mat4x4d& worldToUvSpace,
+  const std::array<vm::vec3d, 3>& facePoints)
 {
   // First get the un-rotated, un-scaled unit UV vecs (based on the face plane).
   const auto [unrotU, unrotV, snappedNormal] = uvAxesFromFacePlane(faceplane);
 
   // Grab the UVs of the 3 reference points
-  vm::vec2f facepointsUvs[3];
+  vm::vec2d facepointsUvs[3];
   for (size_t i = 0; i < 3; ++i)
   {
-    facepointsUvs[i] = vm::vec2f{worldToUvSpace * vm::vec4f{facePoints[i], 1.0f}};
+    facepointsUvs[i] = vm::vec2d{worldToUvSpace * vm::vec4d{facePoints[i], 1.0}};
   }
 
   // Project the 3 reference points onto the axis plane. They are now 2d points.
-  vm::vec2f facepointsProjected[3];
+  vm::vec2d facepointsProjected[3];
   for (size_t i = 0; i < 3; ++i)
   {
     facepointsProjected[i] = projectToAxisPlane(snappedNormal, facePoints[i]);
@@ -398,21 +398,21 @@ std::optional<ParaxialAttribs> uvCoordMatrixToParaxial(
      [ p0p2Uv.y ]   [ 0       0     p0p2.x p0p2.y  ] [ d ]
 
    */
-  const auto M = vm::mat4x4f{
+  const auto M = vm::mat4x4d{
     p0p1[0],
     p0p1[1],
-    0.0f,
-    0.0f,
-    0.0f,
-    0.0f,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
     p0p1[0],
     p0p1[1],
     p0p2[0],
     p0p2[1],
-    0.0f,
-    0.0f,
-    0.0f,
-    0.0f,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
     p0p2[0],
     p0p2[1]};
 
@@ -422,8 +422,8 @@ std::optional<ParaxialAttribs> uvCoordMatrixToParaxial(
     return std::nullopt;
   }
 
-  const auto abcd = *Minv * vm::vec4f{p0p1Uv[0], p0p1Uv[1], p0p2Uv[0], p0p2Uv[1]};
-  const auto uvPlaneToUv = vm::mat2x2f{abcd[0], abcd[1], abcd[2], abcd[3]};
+  const auto abcd = *Minv * vm::vec4d{p0p1Uv[0], p0p1Uv[1], p0p2Uv[0], p0p2Uv[1]};
+  const auto uvPlaneToUv = vm::mat2x2d{abcd[0], abcd[1], abcd[2], abcd[3]};
 
   const auto result = extractParaxialAttribs(uvPlaneToUv, faceplane, false);
   if (!result)
@@ -437,9 +437,9 @@ std::optional<ParaxialAttribs> uvCoordMatrixToParaxial(
   // paraxial format), this test point should be somewhere on the face, because the
   // texture may only be aligned properly around this point.
   const auto testPoint = facePoints[0];
-  const auto testActualUv = getUvCoordsAtPoint(
-    appendOffset(*result, vm::vec2f{0, 0}), faceplane, vm::vec3d{testPoint});
-  const auto testDesiredUv = vm::vec2f{worldToUvSpace * vm::vec4f{testPoint, 1.0f}};
+  const auto testActualUv =
+    getUvCoordsAtPoint(appendOffset(*result, vm::vec2d{0, 0}), faceplane, testPoint);
+  const auto testDesiredUv = vm::vec2d{worldToUvSpace * vm::vec4d{testPoint, 1.0}};
   return appendOffset(*result, testDesiredUv - testActualUv);
 }
 
@@ -455,28 +455,28 @@ std::optional<ParaxialAttribs> uvCoordMatrixToParaxial(
  * s/t are the texture coordinates in pixels (same units as texture size),
  * and distOffPlane is the distance of `vec` off the face plane in world space.
  */
-vm::mat4x4f valveTo4x4Matrix(
+vm::mat4x4d valveTo4x4Matrix(
   const vm::plane3d& facePlane,
   const UvAttributes& uvAttributes,
   const vm::vec3d& uAxis,
   const vm::vec3d& vAxis)
 {
-  auto result = vm::mat4x4f{};
+  auto result = vm::mat4x4d{};
 
   // fill in columns 0..2
   for (size_t i = 0; i < 3; ++i)
   {
     // column, row
-    result[i][0] = float(uAxis[i]) / uvAttributes.scale.x();
-    result[i][1] = float(vAxis[i]) / uvAttributes.scale.y();
-    result[i][2] = float(facePlane.normal[i]);
-    result[i][3] = 0.0f;
+    result[i][0] = uAxis[i] / uvAttributes.scale.x();
+    result[i][1] = vAxis[i] / uvAttributes.scale.y();
+    result[i][2] = facePlane.normal[i];
+    result[i][3] = 0.0;
   }
   // column 3
   result[3][0] = uvAttributes.offset.x();
   result[3][1] = uvAttributes.offset.y();
-  result[3][2] = float(-facePlane.distance);
-  result[3][3] = 1.0f;
+  result[3][2] = -facePlane.distance;
+  result[3][3] = 1.0;
 
   return result;
 }
@@ -516,21 +516,18 @@ Result<ParaxialUvCoordSystem> ParaxialUvCoordSystem::createFromParallel(
   }
 
   const auto worldToTexSpace = valveTo4x4Matrix(*facePlane, uvAttributes, uAxis, vAxis);
-  const auto facePoints = std::array<vm::vec3f, 3>{
-    vm::vec3f{point0},
-    vm::vec3f{point1},
-    vm::vec3f{point2},
-  };
+  const auto facePoints = std::array<vm::vec3d, 3>{point0, point1, point2};
 
   const auto conversionResult =
     uvCoordMatrixToParaxial(*facePlane, worldToTexSpace, facePoints);
 
-  const auto newUvAttributes = conversionResult ? UvAttributes{
-                                               .offset = conversionResult->offset,
-                                               .scale = conversionResult->scale,
-                                               .rotation = conversionResult->rotation,
-                                             }
-                                           : UvAttributes{};
+  const auto newUvAttributes =
+    conversionResult ? UvAttributes{
+                         .offset = vm::vec2f{conversionResult->offset},
+                         .scale = vm::vec2f{conversionResult->scale},
+                         .rotation = float(conversionResult->rotation),
+                       }
+                     : UvAttributes{};
 
   return createFromNormal(facePlane->normal, newUvAttributes);
 }
