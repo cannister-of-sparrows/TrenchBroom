@@ -644,6 +644,40 @@ TEST_CASE("ParaxialUvCoordSystem")
       CHECK(system.uvAttributes().rotation == vm::approx{rotation, 1e-4f});
       CHECK(system.uvAttributes().scale == vm::approx{vm::vec2f{1, 1}, 1e-6f});
     }
+
+    SECTION(
+      "keeps a rotation very close to a multiple of 90 degrees for a lock-textured "
+      "translation")
+    {
+      const auto rotation = GENERATE(0.05f, 90.01f, 179.988f);
+      CAPTURE(rotation);
+
+      auto system =
+        createParaxial(vm::vec3d{0, 0, 1}, UvAttributes{{}, {1, 1}, rotation});
+
+      const auto boundary = vm::plane3d{0.0, vm::vec3d{0, 0, 1}};
+      const auto transformation = vm::translation_matrix(vm::vec3d{16, 0, 0});
+      system.transform(
+        boundary, boundary, transformation, vm::vec2f{64, 64}, true, vm::vec3d{0, 0, 0});
+
+      CHECK(system.uvAttributes().rotation == vm::approx{rotation, 1e-4f});
+    }
+
+    SECTION("keeps whole-degree rotations exact for a lock-textured translation")
+    {
+      const auto rotation = GENERATE(3.0f, 15.0f, 30.0f, 2.0f, 359.0f);
+      CAPTURE(rotation);
+
+      auto system =
+        createParaxial(vm::vec3d{0, 0, 1}, UvAttributes{{}, {1, 1}, rotation});
+
+      const auto boundary = vm::plane3d{0.0, vm::vec3d{0, 0, 1}};
+      const auto transformation = vm::translation_matrix(vm::vec3d{16, 0, 0});
+      system.transform(
+        boundary, boundary, transformation, vm::vec2f{64, 64}, true, vm::vec3d{0, 0, 0});
+
+      CHECK(system.uvAttributes().rotation == rotation);
+    }
   }
 }
 
