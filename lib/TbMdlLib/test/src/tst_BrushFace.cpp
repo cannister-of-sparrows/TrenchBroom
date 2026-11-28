@@ -1040,6 +1040,37 @@ TEST_CASE("BrushFace")
     doWithAlignmentLockTestTransforms(true, testTransform);
   }
 
+  SECTION(
+    "converting between Standard and Valve format preserves UVs of rotated and scaled "
+    "textures")
+  {
+    const auto worldBounds = vm::bbox3d{4096.0};
+    auto material =
+      gl::Material{"testMaterial", gl::createTextureResource(gl::Texture{64, 64})};
+
+    auto standardBuilder = BrushBuilder{MapFormat::Standard, worldBounds};
+    for (const auto rotation : {30.0f, 45.0f, 90.0f, 180.0f, 270.0f})
+    {
+      for (const auto& scale : {vm::vec2f{1, 1}, vm::vec2f{0.5f, 2}, vm::vec2f{-1, 1}})
+      {
+        CAPTURE(rotation, scale);
+
+        auto standardCube = standardBuilder.createCube(128.0, "") | kdl::value();
+        for (auto& face : standardCube.faces())
+        {
+          face.setMaterial(&material);
+          REQUIRE(face.setUvAttributes({{16, 8}, scale, rotation}).is_success());
+        }
+
+        const auto valveCube = standardCube.convertToParallel() | kdl::value();
+        checkBrushUvsEqual(standardCube, valveCube);
+
+        const auto standardCubeRoundTrip = valveCube.convertToParaxial() | kdl::value();
+        checkBrushUvsEqual(standardCube, standardCubeRoundTrip);
+      }
+    }
+  }
+
   SECTION("flipUv")
   {
     const auto data = R"(

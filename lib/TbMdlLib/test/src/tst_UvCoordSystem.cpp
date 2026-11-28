@@ -23,9 +23,11 @@
 #include "mdl/ParaxialUvCoordSystem.h"
 #include "mdl/UvAttributes.h"
 #include "mdl/UvCoordSystem.h"
+#include "mdl/UvUtils.h"
 
 #include "kd/result.h"
 
+#include "vm/approx.h"
 #include "vm/mat_ext.h"
 #include "vm/plane.h"
 #include "vm/scalar.h"
@@ -374,6 +376,39 @@ TEST_CASE("ParaxialUvCoordSystem")
       CHECK(
         ParaxialUvCoordSystem::createFromNormal(normal, testUvAttributes)
         == Result<ParaxialUvCoordSystem>{expectedError});
+    }
+  }
+
+  SECTION("createFromParallel")
+  {
+    const auto uvCoords = [](const auto& system, const vm::vec3d& point) {
+      const auto& uvAttributes = system.uvAttributes();
+      return computeUvCoords(point, system.uAxis(), system.vAxis(), uvAttributes.scale)
+             + uvAttributes.offset;
+    };
+
+    SECTION("keeps the UVs of Valve axes that match a paraxial projection")
+    {
+      const auto normal = GENERATE(
+        vm::vec3d{0, 0, 1}, vm::normalize(vm::vec3d{1, 2, 3}), vm::vec3d{-1, 0, 0});
+      const auto rotation = GENERATE(0.0f, 30.0f, 90.0f, 180.0f, 270.0f);
+      const auto scale = GENERATE(vm::vec2f{1, 1}, vm::vec2f{0.5f, 2}, vm::vec2f{-1, 1});
+      CAPTURE(normal, rotation, scale);
+
+      // two directions in the face plane
+      const auto a = vm::normalize(vm::cross(normal, vm::vec3d{0.3, 0.5, 0.8})) * 64.0;
+      const auto b = vm::cross(normal, a);
+
+      const auto valve = createParaxial(normal, UvAttributes{{13, -7}, scale, rotation});
+      const auto actual = ParaxialUvCoordSystem::createFromParallel(
+        {0, 0, 0}, a, b, valve.uvAttributes(), valve.uAxis(), valve.vAxis());
+      REQUIRE(actual);
+      for (const auto& point : {vm::vec3d{0, 0, 0}, 3.0 * a - b, 2.0 * b - a})
+      {
+        CAPTURE(point);
+        CHECK(
+          uvCoords(actual.value(), point) == vm::approx{uvCoords(valve, point), 1e-3f});
+      }
     }
   }
 
