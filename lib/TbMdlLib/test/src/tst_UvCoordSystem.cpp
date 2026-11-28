@@ -410,6 +410,28 @@ TEST_CASE("ParaxialUvCoordSystem")
           uvCoords(actual.value(), point) == vm::approx{uvCoords(valve, point), 1e-3f});
       }
     }
+
+    SECTION("keeps a texture that is constant across the face")
+    {
+      // the U axis is parallel to the face normal, so U does not change on the face
+      const auto valve = createParallel({0, 0, 1}, {0, -1, 0}, {{16, 8}, {1, 1}, 0.0f});
+
+      const auto actual = ParaxialUvCoordSystem::createFromParallel(
+        {0, 0, 0},
+        {64, 0, 0},
+        {0, 64, 0},
+        valve.uvAttributes(),
+        valve.uAxis(),
+        valve.vAxis());
+      REQUIRE(actual);
+      for (const auto& point :
+           {vm::vec3d{0, 0, 0}, vm::vec3d{200, -50, 0}, vm::vec3d{-120, 230, 0}})
+      {
+        CAPTURE(point);
+        CHECK(
+          uvCoords(actual.value(), point) == vm::approx{uvCoords(valve, point), 1e-3f});
+      }
+    }
   }
 
   SECTION("transform")

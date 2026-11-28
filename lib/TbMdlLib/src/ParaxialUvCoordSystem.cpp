@@ -198,6 +198,25 @@ std::optional<ParaxialAttribsNoOffset> extractParaxialAttribs(
   {
     auto uVec = vm::vec2f{M[0][0], M[1][0]};
     auto vVec = vm::vec2f{M[0][1], M[1][1]};
+
+    // A Valve axis that points along the face normal gives the same texture coordinate
+    // everywhere on the face, so the texture is smeared. Paraxial axes can't do that, so
+    // use a scale so large that the texture moves by less than a texel across the map to
+    // reproduce the smear.
+    constexpr auto minAxisLength = 1.0f / 1048576.0f;
+    if (vm::length(uVec) < minAxisLength && vm::length(vVec) >= minAxisLength)
+    {
+      uVec = vm::normalize(vm::vec2f{-vVec.y(), vVec.x()}) * minAxisLength;
+    }
+    else if (vm::length(vVec) < minAxisLength && vm::length(uVec) >= minAxisLength)
+    {
+      vVec = vm::normalize(vm::vec2f{uVec.y(), -uVec.x()}) * minAxisLength;
+    }
+    M[0][0] = uVec[0];
+    M[1][0] = uVec[1];
+    M[0][1] = vVec[0];
+    M[1][1] = vVec[1];
+
     const auto cosAngle = vm::dot(vm::normalize(uVec), vm::normalize(vVec));
 
     if (std::fabs(cosAngle) > 0.001f)
