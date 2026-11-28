@@ -432,6 +432,29 @@ TEST_CASE("ParaxialUvCoordSystem")
           uvCoords(actual.value(), point) == vm::approx{uvCoords(valve, point), 1e-3f});
       }
     }
+
+    SECTION("keeps Valve axes that are sheared too little to be detected as sheared")
+    {
+      const auto vAxis = vm::normalize(vm::vec3d{0.0009, -1, 0});
+      const auto valve =
+        createParallel({1, 0, 0}, vAxis, {{16, 8}, {0.25f, 0.25f}, 0.0f});
+
+      const auto actual = ParaxialUvCoordSystem::createFromParallel(
+        {0, 0, 0},
+        {64, 0, 0},
+        {0, 64, 0},
+        valve.uvAttributes(),
+        valve.uAxis(),
+        valve.vAxis());
+      REQUIRE(actual);
+      for (const auto& point :
+           {vm::vec3d{0, 0, 0}, vm::vec3d{8, -4, 0}, vm::vec3d{-6, 10, 0}})
+      {
+        CAPTURE(point);
+        CHECK(
+          uvCoords(actual.value(), point) == vm::approx{uvCoords(valve, point), 0.05f});
+      }
+    }
   }
 
   SECTION("transform")
