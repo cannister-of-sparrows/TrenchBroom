@@ -736,6 +736,47 @@ TEST_CASE("BrushFace")
       checkAlignmentLockOffWithScale(cube);
     }
 
+    SECTION("paraxial UV coordinate system with rotated and scaled textures")
+    {
+      const auto worldBounds = vm::bbox3d{8192.0};
+      auto material =
+        gl::Material{"testMaterial", gl::createTextureResource(gl::Texture{64, 64})};
+
+      auto builder = BrushBuilder{MapFormat::Standard, worldBounds};
+      for (const auto rotation : {30.0f, 90.0f, 180.0f, 270.0f})
+      {
+        for (const auto& scale : {vm::vec2f{0.5f, 2}, vm::vec2f{-1, 1}})
+        {
+          CAPTURE(rotation, scale);
+
+          auto cube = builder.createCube(128.0, "") | kdl::value();
+          for (auto& face : cube.faces())
+          {
+            face.setMaterial(&material);
+            REQUIRE(face.setUvAttributes({{16, 8}, scale, rotation}).is_success());
+
+            const auto check = [&](const vm::mat4x4d& transform) {
+              checkAlignmentLockOnWithTransform(transform, face);
+            };
+
+            check(vm::translation_matrix(vm::vec3d{16, 32, 8}));
+            check(vm::translation_matrix(vm::vec3d{3, 5, 7}));
+
+            // a texture rotated by 30 degrees can only follow a move exactly; turns onto
+            // another projection axis and uneven scaling would need shear
+            if (rotation != 30.0f)
+            {
+              doWithTranslationAnd90DegreeRotations(check);
+              doWithSingleAxisRotations(30, check);
+              doWithSingleAxisRotations(45, check);
+              doWithScale(vm::vec3d{2, 2, 1}, check);
+              doWithScale(vm::vec3d{2, 2, -1}, check);
+            }
+          }
+        }
+      }
+    }
+
     SECTION("parallel UV coordinate system")
     {
       const auto worldBounds = vm::bbox3d{8192.0};

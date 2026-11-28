@@ -300,6 +300,28 @@ TEST_CASE("ParallelUvCoordSystem")
         == Result<ParallelUvCoordSystem>{expectedError});
     }
   }
+
+  SECTION("createFromParaxial")
+  {
+    SECTION("keeps the exact UV axes of rotations by multiples of 90 degrees")
+    {
+      for (const auto rotation : {0.0f, 90.0f, 180.0f, 270.0f})
+      {
+        CAPTURE(rotation);
+
+        const auto paraxial =
+          createParaxial({0, 0, 1}, UvAttributes{{}, {1, 1}, rotation});
+        const auto actual = ParallelUvCoordSystem::createFromParaxial(
+          vm::vec3d{0, 0, 0},
+          vm::vec3d{1, 0, 0},
+          vm::vec3d{0, 1, 0},
+          UvAttributes{{}, {1, 1}, rotation});
+        REQUIRE(actual);
+        CHECK(actual.value().uAxis() == paraxial.uAxis());
+        CHECK(actual.value().vAxis() == paraxial.vAxis());
+      }
+    }
+  }
 }
 
 TEST_CASE("ParaxialUvCoordSystem")
@@ -355,6 +377,25 @@ TEST_CASE("ParaxialUvCoordSystem")
     {
       const auto zeroScale = UvAttributes{{0, 0}, {0, 0}, 0.0f};
       CHECK(ParaxialUvCoordSystem::createFromNormal(normal, zeroScale).is_success());
+    }
+
+    SECTION("returns exact UV axes for rotations by multiples of 90 degrees")
+    {
+      using T = std::tuple<float, vm::vec3d, vm::vec3d>;
+
+      const auto [rotation, expectedUAxis, expectedVAxis] = GENERATE(values<T>({
+        {0.0f, {1, 0, 0}, {0, -1, 0}},
+        {90.0f, {0, 1, 0}, {1, 0, 0}},
+        {180.0f, {-1, 0, 0}, {0, 1, 0}},
+        {270.0f, {0, -1, 0}, {-1, 0, 0}},
+        {-90.0f, {0, -1, 0}, {-1, 0, 0}},
+        {360.0f, {1, 0, 0}, {0, -1, 0}},
+      }));
+
+      CAPTURE(rotation);
+      const auto actual = createParaxial(normal, UvAttributes{{}, {1, 1}, rotation});
+      CHECK(actual.uAxis() == expectedUAxis);
+      CHECK(actual.vAxis() == expectedVAxis);
     }
 
     SECTION("rejects invalid input")
@@ -531,6 +572,23 @@ TEST_CASE("ParaxialUvCoordSystem")
 
       CHECK(!vm::is_zero(system.uvAttributes().scale.x(), vm::Cf::almost_zero()));
       CHECK(vm::is_zero(system.uvAttributes().scale.y(), vm::Cf::almost_zero()));
+    }
+
+    SECTION("keeps the rotation and scale for a lock-textured translation")
+    {
+      const auto rotation = GENERATE(0.0f, 90.0f, 180.0f, 270.0f, 30.0f, 45.0f);
+      CAPTURE(rotation);
+
+      auto system =
+        createParaxial(vm::vec3d{0, 0, 1}, UvAttributes{{}, {1, 1}, rotation});
+
+      const auto boundary = vm::plane3d{0.0, vm::vec3d{0, 0, 1}};
+      const auto transformation = vm::translation_matrix(vm::vec3d{16, 0, 0});
+      system.transform(
+        boundary, boundary, transformation, vm::vec2f{64, 64}, true, vm::vec3d{0, 0, 0});
+
+      CHECK(system.uvAttributes().rotation == vm::approx{rotation, 1e-4f});
+      CHECK(system.uvAttributes().scale == vm::approx{vm::vec2f{1, 1}, 1e-6f});
     }
   }
 }
