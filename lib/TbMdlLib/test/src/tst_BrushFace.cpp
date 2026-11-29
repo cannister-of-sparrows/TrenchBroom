@@ -1174,6 +1174,30 @@ TEST_CASE("BrushFace")
       checkAlignmentLockOffWithScale(cube);
     }
 
+    SECTION("paraxial UV coordinate system with rotated and scaled textures")
+    {
+      doWithRotatedAndScaledStandardCubeFaces(
+        {30, 90, 180, 270}, [](const BrushFace& face) {
+          const auto check = [&](const vm::mat4x4d& transform) {
+            checkAlignmentLockOnWithTransform(transform, face);
+          };
+
+          check(vm::translation_matrix(vm::vec3d{16, 32, 8}));
+          check(vm::translation_matrix(vm::vec3d{3, 5, 7}));
+
+          // a texture rotated by 30 degrees can only follow a move exactly; turns onto
+          // another projection axis and uneven scaling would need shear
+          if (face.uvAttributes().rotation != 30.0f)
+          {
+            doWithTranslationAnd90DegreeRotations(check);
+            doWithSingleAxisRotations(30, check);
+            doWithSingleAxisRotations(45, check);
+            doWithScale(vm::vec3d{2, 2, 1}, check);
+            doWithScale(vm::vec3d{2, 2, -1}, check);
+          }
+        });
+    }
+
     SECTION("parallel UV coordinate system")
     {
       const auto worldBounds = vm::bbox3d{8192.0};
