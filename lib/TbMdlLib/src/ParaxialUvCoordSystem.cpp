@@ -687,21 +687,21 @@ void ParaxialUvCoordSystem::transform(
 
     // determine the rotation angle from the dot product of the new base axes and the
     // transformed, projected and normalized texture axes
-    const auto cosU = float(vm::dot(newBaseUAxis, normalizedUAxis));
-    const auto cosV = float(vm::dot(newBaseVAxis, normalizedVAxis));
+    const auto cosU = std::clamp(vm::dot(newBaseUAxis, normalizedUAxis), -1.0, 1.0);
+    const auto cosV = std::clamp(vm::dot(newBaseVAxis, normalizedVAxis), -1.0, 1.0);
     contract_assert(!vm::is_nan(cosU));
     contract_assert(!vm::is_nan(cosV));
 
     auto radU = std::acos(cosU);
     if (vm::dot(vm::cross(newBaseUAxis, normalizedUAxis), newUvNormal) < 0.0)
     {
-      radU *= -1.0f;
+      radU *= -1.0;
     }
 
     auto radV = std::acos(cosV);
     if (vm::dot(vm::cross(newBaseVAxis, normalizedVAxis), newUvNormal) < 0.0)
     {
-      radV *= -1.0f;
+      radV *= -1.0;
     }
 
     // TODO: be smarter about choosing between the X and Y axis rotations - sometimes
@@ -713,10 +713,11 @@ void ParaxialUvCoordSystem::transform(
     const auto planeNormIndex = (newIndex / 2) * 6;
     if (planeNormIndex == 12)
     {
-      rad *= -1.0f;
+      rad *= -1.0;
     }
 
-    const auto newRotation = vm::correct(vm::normalize_degrees(vm::to_degrees(rad)), 4);
+    const auto newRotation =
+      vm::correct(float(vm::normalize_degrees(vm::to_degrees(rad))), 4);
     setRotation(newBoundaryNormal, newRotation, newRotation);
 
     // finally compute the scaling factors
