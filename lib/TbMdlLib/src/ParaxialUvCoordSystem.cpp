@@ -113,8 +113,8 @@ std::tuple<vm::vec3d, vm::vec3d> rotateAxes(
   const auto rot = vm::quatd{rotAxis, angleInRadians};
 
   return {
-    vm::correct(rot * uAxis),
-    vm::correct(rot * vAxis),
+    vm::correct(rot * uAxis, 0, 1e-9),
+    vm::correct(rot * vAxis, 0, 1e-9),
   };
 }
 

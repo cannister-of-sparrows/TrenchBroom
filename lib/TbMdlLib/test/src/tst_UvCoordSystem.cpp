@@ -332,6 +332,26 @@ TEST_CASE("ParallelUvCoordSystem")
         CHECK(parallel.value().vAxis() == paraxial.vAxis());
       }
     }
+
+    // https://github.com/TrenchBroom/TrenchBroom/issues/5594
+    SECTION("keeps the exactly rotated UV axes of a small paraxial rotation")
+    {
+      const auto rotation = 2.0f;
+      const auto radians = vm::to_radians(double(rotation));
+
+      const auto parallel = ParallelUvCoordSystem::createFromParaxial(
+        vm::vec3d{0, 0, 0},
+        vm::vec3d{1, 0, 0},
+        vm::vec3d{0, 1, 0},
+        UvAttributes{{}, {1, 1}, rotation});
+      REQUIRE(parallel);
+      CHECK(
+        parallel.value().uAxis()
+        == vm::approx{vm::vec3d{std::cos(radians), std::sin(radians), 0}, 1e-12});
+      CHECK(
+        parallel.value().vAxis()
+        == vm::approx{vm::vec3d{std::sin(radians), -std::cos(radians), 0}, 1e-12});
+    }
   }
 }
 
@@ -407,6 +427,22 @@ TEST_CASE("ParaxialUvCoordSystem")
       const auto actual = createParaxial(normal, UvAttributes{{}, {1, 1}, rotation});
       CHECK(actual.uAxis() == expectedUAxis);
       CHECK(actual.vAxis() == expectedVAxis);
+    }
+
+    // https://github.com/TrenchBroom/TrenchBroom/issues/5594
+    SECTION("returns exactly rotated unit UV axes for small rotations")
+    {
+      const auto rotation = GENERATE(2.0f, 0.5f, 88.0f, 359.0f);
+      CAPTURE(rotation);
+
+      const auto radians = vm::to_radians(double(rotation));
+      const auto actual = createParaxial(normal, UvAttributes{{}, {1, 1}, rotation});
+      CHECK(
+        actual.uAxis()
+        == vm::approx{vm::vec3d{std::cos(radians), std::sin(radians), 0}, 1e-12});
+      CHECK(
+        actual.vAxis()
+        == vm::approx{vm::vec3d{std::sin(radians), -std::cos(radians), 0}, 1e-12});
     }
 
     SECTION("rejects invalid input")
@@ -628,6 +664,21 @@ TEST_CASE("ParaxialUvCoordSystem")
     SECTION("keeps the rotation and scale for a lock-textured translation")
     {
       const auto rotation = GENERATE(0.0f, 90.0f, 180.0f, 270.0f, 30.0f, 45.0f);
+      CAPTURE(rotation);
+
+      auto system =
+        createParaxial(vm::vec3d{0, 0, 1}, UvAttributes{{}, {1, 1}, rotation});
+
+      moveWithAlignmentLock(system);
+
+      CHECK(system.uvAttributes().rotation == vm::approx{rotation, 1e-4f});
+      CHECK(system.uvAttributes().scale == vm::approx{vm::vec2f{1, 1}, 1e-6f});
+    }
+
+    // https://github.com/TrenchBroom/TrenchBroom/issues/5594
+    SECTION("keeps a small rotation and the scale for a lock-textured translation")
+    {
+      const auto rotation = GENERATE(2.0f, 88.0f, 92.0f, 359.0f);
       CAPTURE(rotation);
 
       auto system =

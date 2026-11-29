@@ -1277,6 +1277,37 @@ TEST_CASE("BrushFace")
         CHECK(face.vAxis() == vm::approx{vAxis});
       }
     }
+
+    // https://github.com/TrenchBroom/TrenchBroom/issues/5594
+    SECTION("paraxial UV coordinate system keeps a small rotation when moved repeatedly")
+    {
+      const auto worldBounds = vm::bbox3d{8192.0};
+      auto material =
+        gl::Material{"testMaterial", gl::createTextureResource(gl::Texture{64, 64})};
+
+      auto builder = BrushBuilder{MapFormat::Standard, worldBounds};
+      auto cube = builder.createCube(128.0, "") | kdl::value();
+
+      for (auto& face : cube.faces())
+      {
+        face.setMaterial(&material);
+        REQUIRE(face.setUvAttributes({.rotation = 2.0f}).is_success());
+      }
+
+      const auto there = vm::translation_matrix(vm::vec3d{16, 0, 0});
+      const auto back = vm::translation_matrix(vm::vec3d{-16, 0, 0});
+      for (size_t i = 0; i < 10; ++i)
+      {
+        REQUIRE(cube.transform(worldBounds, there, true));
+        REQUIRE(cube.transform(worldBounds, back, true));
+      }
+
+      for (const auto& face : cube.faces())
+      {
+        CHECK(face.uvAttributes().rotation == vm::approx{2.0f});
+        CHECK(face.uvAttributes().scale == vm::approx{vm::vec2f{1, 1}});
+      }
+    }
   }
 
   SECTION("restoreUvCoordSystemSnapshot")
@@ -1519,6 +1550,20 @@ TEST_CASE("BrushFace")
     {
       doWithRotatedAndScaledStandardCubeFaces(
         {30.0f, 45.0f, 90.0f, 180.0f, 270.0f}, [](const BrushFace& standardFace) {
+          auto valveFace = standardFace;
+          REQUIRE(valveFace.convertToParallel());
+
+          auto standardFaceRoundTrip = valveFace;
+          REQUIRE(standardFaceRoundTrip.convertToParaxial());
+          checkFaceUvsEqual(standardFace, standardFaceRoundTrip);
+        });
+    }
+
+    // https://github.com/TrenchBroom/TrenchBroom/issues/5594
+    SECTION("preserves UVs of a small rotation converted to parallel")
+    {
+      doWithRotatedAndScaledStandardCubeFaces(
+        {2.0f, 88.0f, 359.0f}, [](const BrushFace& standardFace) {
           auto valveFace = standardFace;
           REQUIRE(valveFace.convertToParallel());
 
