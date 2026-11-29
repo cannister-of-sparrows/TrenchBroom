@@ -441,6 +441,39 @@ TEST_CASE("ParaxialUvCoordSystem")
           == vm::approx{uvCoords(parallel, point), 1e-3f});
       }
     }
+
+    SECTION("keeps Valve axes that are sheared too little to be detected as sheared")
+    {
+      // The shear check only removes shear over 0.001, so this V axis keeps its shear.
+      // The small scale makes the entries of the UV matrix large, so that none of the
+      // scale sign combinations rebuilds it to within 0.001.
+      const auto vAxis = vm::normalize(vm::vec3d{0.0009, -1, 0});
+      const auto parallel =
+        createParallel({1, 0, 0}, vAxis, {{16, 8}, {0.25f, 0.25f}, 0.0f});
+
+      const auto paraxial = ParaxialUvCoordSystem::createFromParallel(
+        {0, 0, 0},
+        {64, 0, 0},
+        {0, 64, 0},
+        parallel.uvAttributes(),
+        parallel.uAxis(),
+        parallel.vAxis());
+      REQUIRE(paraxial);
+
+      // A paraxial projection can't hold the shear, so the UVs drift apart away from the
+      // first face point. These points are near it, not on one line, and not face points.
+      for (const auto& point : {
+             vm::vec3d{8, -4, 0},
+             vm::vec3d{-6, 10, 0},
+             vm::vec3d{10, 8, 0},
+           })
+      {
+        CAPTURE(point);
+        CHECK(
+          uvCoords(paraxial.value(), point)
+          == vm::approx{uvCoords(parallel, point), 0.05f});
+      }
+    }
   }
 
   SECTION("transform")

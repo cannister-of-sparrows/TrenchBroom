@@ -30,6 +30,7 @@
 #include "vm/vec.h"
 #include "vm/vec_io.h" // IWYU pragma: keep
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <optional>
@@ -274,6 +275,8 @@ std::optional<ParaxialAttribsNoOffset> extractParaxialAttribs(
 
   // We don't know the signs on the scales, which will mess up figuring out the rotation,
   // so try all 4 combinations
+  auto closest = std::optional<ParaxialAttribsNoOffset>{};
+  auto closestError = 0.0f;
   constexpr auto negativeOneAndOne = std::array<float, 2>{-1.0, 1.0};
   for (const auto uScaleSign : negativeOneAndOne)
   {
@@ -292,26 +295,36 @@ std::optional<ParaxialAttribsNoOffset> extractParaxialAttribs(
         const auto applyAngleGuessM = mat2x2_rotation_degrees(angleGuess);
         const auto Mguess =
           applyGuessedFlipM * applyAbsScaleM * applyAngleGuessM * axisFlipsM;
+        const auto attribs = ParaxialAttribsNoOffset{
+          angleGuess,
+          {
+            uScaleSign / float(absUScale),
+            vScaleSign / float(absVScale),
+          },
+        };
 
-        if (
-          std::fabs(M[0][0] - Mguess[0][0]) < 0.001f
-          && std::fabs(M[0][1] - Mguess[0][1]) < 0.001f
-          && std::fabs(M[1][0] - Mguess[1][0]) < 0.001f
-          && std::fabs(M[1][1] - Mguess[1][1]) < 0.001f)
+        const auto error = std::max({
+          std::fabs(M[0][0] - Mguess[0][0]),
+          std::fabs(M[0][1] - Mguess[0][1]),
+          std::fabs(M[1][0] - Mguess[1][0]),
+          std::fabs(M[1][1] - Mguess[1][1]),
+        });
+        if (error < 0.001f)
         {
-          return ParaxialAttribsNoOffset{
-            angleGuess,
-            {
-              uScaleSign / float(absUScale),
-              vScaleSign / float(absVScale),
-            },
-          };
+          return attribs;
+        }
+        if (!std::isnan(error) && (!closest || error < closestError))
+        {
+          closest = attribs;
+          closestError = error;
         }
       }
     }
   }
 
-  return std::nullopt;
+  // No guess matches within the tolerance, for example when the axes are sheared a
+  // little less than the shear check above detects. Use the closest one.
+  return closest;
 }
 
 std::optional<ParaxialAttribs> uvCoordMatrixToParaxial(
